@@ -28,6 +28,7 @@ except ImportError:  # Windows
     import msvcrt
 
 from mcp.server.mcpserver import Image, MCPServer
+from mcp.types import ToolAnnotations
 
 from . import catalog
 from . import client as lr
@@ -177,7 +178,15 @@ def _now():
 
 # ---------------------------------------------------------------- tools
 
-@mcp.tool()
+# Hints for MCP clients, which use them to run reads without asking and to warn before tools that can
+# replace or delete data. Every tool touches only the user's own Adobe account, catalog and local files,
+# so none is "open world".
+_READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+
+
+@mcp.tool(title="Sign in to Adobe",
+          annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
+                                      open_world_hint=False))
 async def lr_login() -> str:
     """Sign in to Adobe in the browser and store tokens. Only needed when another tool
     reports that the user is not signed in or the token refresh failed.
@@ -194,7 +203,7 @@ async def lr_login() -> str:
     return msg
 
 
-@mcp.tool()
+@mcp.tool(title="Lightroom account", annotations=_READ)
 def lr_account() -> str:
     """Account info: subscription status and cloud storage usage."""
     d = lr.get_json("/v2/account")
@@ -239,7 +248,7 @@ def _album_counts(albums):
     return counts, "; ".join(notes)
 
 
-@mcp.tool()
+@mcp.tool(title="List albums", annotations=_READ)
 def lr_list_albums(query: str | None = None, include_folders: bool = True, include_counts: bool = False) -> str:
     """List albums as 'Folder / Album' paths with their ids.
     query: case-insensitive substring of the path, e.g. 'kyoto' or '2024'.
@@ -279,7 +288,7 @@ def lr_list_albums(query: str | None = None, include_folders: bool = True, inclu
     return head + "\n" + "\n".join(lines)
 
 
-@mcp.tool()
+@mcp.tool(title="Find photos", annotations=_READ)
 def lr_list_photos(
     album_id: str | None = None,
     captured_after: str | None = None,
@@ -385,7 +394,7 @@ def lr_list_photos(
     return head + "\n" + "\n".join(_fmt(s) for s in out)
 
 
-@mcp.tool()
+@mcp.tool(title="Photo details", annotations=_READ)
 def lr_get_photo(asset_id: str, include_develop: bool = True) -> str:
     """Details for one photo: capture info, rating/flag, title, caption, keywords, original file,
     original and cropped pixel size, orientation (EXIF value; 6 and 8 are 90-degree rotations; the
@@ -411,7 +420,7 @@ def lr_get_photo(asset_id: str, include_develop: bool = True) -> str:
     return "\n".join(lines)
 
 
-@mcp.tool()
+@mcp.tool(title="View photos", annotations=_READ)
 def lr_view_photos(asset_ids: list[str], size: str = "640") -> list:
     """Fetch photos as images to look at them (JPEG with edits applied). Up to 12 per call.
     size: 'thumbnail2x' (small, for scanning many) | '640' | '1280' | '2048'."""
@@ -578,7 +587,9 @@ def _rendition(asset_id, size, may_retry=lambda: True):
         time.sleep(lr._backoff(attempt))
 
 
-@mcp.tool()
+@mcp.tool(title="Download photos",
+          annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False,
+                                      open_world_hint=False))
 def lr_download_photos(
     asset_ids: list[str] | None = None,
     album_id: str | None = None,
@@ -700,7 +711,9 @@ def lr_download_photos(
     return msg
 
 
-@mcp.tool()
+@mcp.tool(title="Create project album",
+          annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False,
+                                      open_world_hint=False))
 def lr_create_project_album(name: str, asset_ids: list[str] | None = None) -> str:
     """Create a project album owned by this server (shown under Connections in Lightroom).
     Adds asset_ids right away if given."""
@@ -721,7 +734,9 @@ def lr_create_project_album(name: str, asset_ids: list[str] | None = None) -> st
     return msg
 
 
-@mcp.tool()
+@mcp.tool(title="Add to project album",
+          annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True,
+                                      open_world_hint=False))
 def lr_add_to_project_album(album_id: str, asset_ids: list[str]) -> str:
     """Add photos to a project album. Albums the user created cannot be modified."""
     added, errors = 0, []
@@ -745,7 +760,9 @@ def lr_add_to_project_album(album_id: str, asset_ids: list[str]) -> str:
     return msg
 
 
-@mcp.tool()
+@mcp.tool(title="Delete project album",
+          annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True,
+                                      open_world_hint=False))
 def lr_delete_project_album(album_id: str) -> str:
     """Delete a project album created by this server. Only the album is removed; photos stay in the catalog."""
     status, body = lr.request("DELETE", lr.catalog_path() + f"albums/{album_id}")

@@ -1,3 +1,4 @@
+import asyncio
 import errno
 import json
 import os
@@ -1263,3 +1264,27 @@ def test_list_albums_reports_a_request_cut_off_by_the_time_limit_as_not_counted(
     out = server.lr_list_albums(include_counts=True).splitlines()
     assert out[0].startswith("2 albums (1 not counted, time limit reached") and "could not" not in out[0]
     assert out[1] == "Travel / Osaka  (b)  ? photos"
+
+
+def test_tools_carry_titles_and_annotations():
+    # MCP clients run read-only tools without asking and warn before ones that replace or delete data.
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    reads = {"lr_account", "lr_list_albums", "lr_list_photos", "lr_get_photo", "lr_view_photos"}
+    writes = {  # name: (destructive, idempotent)
+        "lr_login": (True, False),  # replaces the stored tokens; every call starts a new sign-in
+        "lr_download_photos": (True, False),  # can overwrite same-named files; new export folder per call
+        "lr_create_project_album": (False, False),
+        "lr_add_to_project_album": (False, True),
+        "lr_delete_project_album": (True, True),
+    }
+    assert tools.keys() == reads | writes.keys()
+    for name, tool in tools.items():
+        hints = tool.annotations
+        assert tool.title, name
+        assert hints is not None, name
+        assert hints.open_world_hint is False, name
+        if name in reads:
+            assert hints.read_only_hint is True, name
+        else:
+            assert hints.read_only_hint is False, name
+            assert (hints.destructive_hint, hints.idempotent_hint) == writes[name], name
